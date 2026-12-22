@@ -1,3 +1,4 @@
+
 name: Build APK
 
 on:
@@ -6,20 +7,44 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - uses: actions/checkout@v4
 
-      - name: Let the Buildozer container write into the folder
+      - name: Prepare permissions
         run: chmod -R 777 .
 
-      - name: Build the APK (official Buildozer image)
+      - name: Build APK with stable Android build-tools
         run: |
           docker run --rm \
             --volume "$PWD":/home/user/hostcwd \
-            ghcr.io/kivy/buildozer:latest -v android debug
+            --entrypoint /bin/bash \
+            ghcr.io/kivy/buildozer:latest \
+            -lc '
+          python - << "PY"
+          from pathlib import Path
+          import buildozer.targets.android as android
+
+          p = Path(android.__file__)
+          s = p.read_text()
+
+          old = "build_tools_versions.append(parse(version))"
+          new = """if not parse(version).is_prerelease:
+                      build_tools_versions.append(parse(version))"""
+
+          if old not in s:
+              raise SystemExit("Buildozer source pattern not found")
+
+          p.write_text(s.replace(old, new, 1))
+          print("Stable build-tools filter installed.")
+          PY
+
+          buildozer -v android debug
+          '
 
       - name: Save the APK
         uses: actions/upload-artifact@v4
         with:
           name: epic-gift-boxes-apk
           path: bin/*.apk
+          
