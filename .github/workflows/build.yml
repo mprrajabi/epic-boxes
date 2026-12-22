@@ -4,23 +4,57 @@ name: Build APK
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Download project
+        uses: actions/checkout@v4
+
+      - name: Check project files
+        run: |
+          test -f main.py
+          test -f buildozer.spec
+
+      - name: Disable root prompt
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+
+          p = Path("buildozer.spec")
+          s = p.read_text()
+
+          s, count = re.subn(
+              r'(?m)^([ \t]*warn_on_root[ \t]*=[ \t]*)1[ \t]*$',
+              r'\g<1>0',
+              s
+          )
+
+          if count != 1:
+              raise SystemExit("Could not safely update warn_on_root")
+
+          p.write_text(s)
+          print("Root prompt disabled.")
+          PY
 
       - name: Prepare permissions
         run: chmod -R 777 .
 
-      - name: Build APK with stable Android build-tools
+      - name: Build APK
         run: |
           docker run --rm \
             --volume "$PWD":/home/user/hostcwd \
             --entrypoint /bin/bash \
             ghcr.io/kivy/buildozer:latest \
             -lc '
+          set -e
+
           python - << "PY"
           from pathlib import Path
           import buildozer.targets.android as android
@@ -33,7 +67,7 @@ jobs:
                       build_tools_versions.append(parse(version))"""
 
           if old not in s:
-              raise SystemExit("Buildozer source pattern not found")
+              raise SystemExit("Stable build-tools patch failed")
 
           p.write_text(s.replace(old, new, 1))
           print("Stable build-tools filter installed.")
@@ -42,9 +76,10 @@ jobs:
           buildozer -v android debug
           '
 
-      - name: Save the APK
+      - name: Save APK
         uses: actions/upload-artifact@v4
         with:
           name: epic-gift-boxes-apk
           path: bin/*.apk
+          if-no-files-found: error
           
