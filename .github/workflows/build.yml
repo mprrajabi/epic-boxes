@@ -13,15 +13,15 @@ jobs:
     timeout-minutes: 90
 
     steps:
-      - name: Download project
+      - name: Checkout project
         uses: actions/checkout@v4
 
-      - name: Check project files
+      - name: Validate project
         run: |
           test -f main.py
           test -f buildozer.spec
 
-      - name: Disable root prompt
+      - name: Disable root warning
         run: |
           python - <<'PY'
           from pathlib import Path
@@ -30,53 +30,68 @@ jobs:
           p = Path("buildozer.spec")
           s = p.read_text()
 
-          s, count = re.subn(
-              r'(?m)^([ \t]*warn_on_root[ \t]*=[ \t]*)1[ \t]*$',
-              r'\g<1>0',
-              s
-          )
+          pattern = r'(?m)^([ \t]*warn_on_root[ \t]*=[ \t]*)1[ \t]*$'
+          updated, count = re.subn(pattern, r'\g<1>0', s)
 
           if count != 1:
-              raise SystemExit("Could not safely update warn_on_root")
+              raise SystemExit("ERROR: warn_on_root setting not found exactly once")
 
-          p.write_text(s)
-          print("Root prompt disabled.")
+          p.write_text(updated)
+          print("Root warning disabled.")
           PY
-
-      - name: Prepare permissions
-        run: chmod -R 777 .
 
       - name: Build APK
         run: |
+          set -e
+
           docker run --rm \
+            --workdir /home/user/hostcwd \
             --volume "$PWD":/home/user/hostcwd \
             --entrypoint /bin/bash \
             ghcr.io/kivy/buildozer:latest \
             -lc '
           set -e
 
-          python - << "PY"
+          python - <<'"'"'PY'"'"'
           from pathlib import Path
+          import re
+
           import buildozer.targets.android as android
 
           p = Path(android.__file__)
-          s = p.read_text()
+          source = p.read_text()
 
-          old = "build_tools_versions.append(parse(version))"
-          new = """if not parse(version).is_prerelease:
-                      build_tools_versions.append(parse(version))"""
+          pattern = re.compile(
+              r"(?m)^([ \t]*)build_tools_versions\.append\(parse\(version\)\)[ \t]*$"
+          )
 
-          if old not in s:
-              raise SystemExit("Stable build-tools patch failed")
+          replacement = (
+              r"\1if not parse(version).is_prerelease: "
+              r"build_tools_versions.append(parse(version))"
+          )
 
-          p.write_text(s.replace(old, new, 1))
-          print("Stable build-tools filter installed.")
+          patched, count = pattern.subn(replacement, source)
+
+          if count != 1:
+              raise SystemExit(
+                  "ERROR: Expected Buildozer code was not found exactly once."
+              )
+
+          compile(patched, str(p), "exec")
+          p.write_text(patched)
+
+          print("Buildozer patch passed syntax validation.")
           PY
 
           buildozer -v android debug
           '
 
-      - name: Save APK
+      - name: Verify APK
+        run: |
+          find bin -maxdepth 1 -type f -name "*.apk" -print
+          test -n "$(find bin -maxdepth 1 -type f -name '*.apk' -print -quit)"
+
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: epic-gift-boxes-apk
