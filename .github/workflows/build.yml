@@ -5,25 +5,18 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.10"
+      - name: Let the Buildozer container write into the folder
+        run: chmod -R 777 .
 
-      - name: Install system packages
+      - name: Build the APK (official Buildozer image)
         run: |
-          sudo apt-get update
-          sudo apt-get install -y git zip unzip openjdk-17-jdk autoconf libtool pkg-config \
-            zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo5 cmake libffi-dev libssl-dev
-
-      - name: Install buildozer
-        run: pip install --upgrade buildozer "cython==0.29.36" virtualenv setuptools
-
-      - name: Build the APK
-        run: buildozer -v android debug
+          docker run --rm \
+            --volume "$PWD":/home/user/hostcwd \
+            ghcr.io/kivy/buildozer:latest -v android debug
 
       - name: Save the APK
         uses: actions/upload-artifact@v4
