@@ -5,12 +5,12 @@ package.domain = org.epicbox
 source.dir = .
 source.include_exts = py
 version = 1.0
-requirements = python3,kivy==2.3.0,requests,urllib3,chardet,idna,certifi,sqlite3,openssl,telethon,pyaes,rsa,pyasn1,pysocks
+requirements = python3,kivy,requests,urllib3,chardet,idna,certifi,sqlite3,openssl,telethon,pyaes,rsa,pyasn1,pysocks
 orientation = portrait
 fullscreen = 0
 android.permissions = INTERNET
 android.api = 33
-android.minapi = 21
+android.minapi = 24
 android.archs = arm64-v8a, armeabi-v7a
 android.accept_sdk_license = True
 # keep the Telegram logins inside the phone only (no Google backup)
