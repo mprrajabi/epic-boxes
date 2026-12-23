@@ -7,7 +7,7 @@ source.dir = .
 source.include_exts = py
 version = 1.0
 
-requirements = python3,kivy==2.3.2,requests,telethon,pysocks
+requirements = python3,kivy==2.3.2,requests,telethon,pysocks,pyaes,rsa
 
 p4a.branch = develop
 
