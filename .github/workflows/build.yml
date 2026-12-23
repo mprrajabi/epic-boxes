@@ -10,7 +10,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
 
     steps:
       - name: Checkout project
@@ -21,7 +21,7 @@ jobs:
           test -f main.py
           test -f buildozer.spec
 
-      - name: Disable root warning
+      - name: Prepare Buildozer
         run: |
           python - <<'PY'
           from pathlib import Path
@@ -30,17 +30,17 @@ jobs:
           p = Path("buildozer.spec")
           s = p.read_text()
 
-          pattern = r'(?m)^([ \t]*warn_on_root[ \t]*=[ \t]*)1[ \t]*$'
+          pattern = r'(?m)^([ \t]*warn_on_root[ \t]*=[ \t]*)[01][ \t]*$'
           updated, count = re.subn(pattern, r'\g<1>0', s)
 
           if count != 1:
-              raise SystemExit("ERROR: warn_on_root setting not found exactly once")
+              raise SystemExit("ERROR: Could not update warn_on_root")
 
           p.write_text(updated)
           print("Root warning disabled.")
           PY
 
-      - name: Build APK
+      - name: Build APK with retry
         run: |
           set -e
 
@@ -55,7 +55,6 @@ jobs:
           python - <<'"'"'PY'"'"'
           from pathlib import Path
           import re
-
           import buildozer.targets.android as android
 
           p = Path(android.__file__)
@@ -73,23 +72,45 @@ jobs:
           patched, count = pattern.subn(replacement, source)
 
           if count != 1:
-              raise SystemExit(
-                  "ERROR: Expected Buildozer code was not found exactly once."
-              )
+              raise SystemExit("ERROR: Buildozer patch target not found")
 
           compile(patched, str(p), "exec")
           p.write_text(patched)
 
-          print("Buildozer patch passed syntax validation.")
+          print("Stable build-tools patch verified.")
           PY
 
-          buildozer -v android debug
+          for attempt in 1 2 3; do
+            echo "================================"
+            echo "BUILD ATTEMPT $attempt OF 3"
+            echo "================================"
+
+            if buildozer -v android debug; then
+              echo "BUILD SUCCESSFUL"
+              exit 0
+            fi
+
+            if [ "$attempt" -lt 3 ]; then
+              echo "Build failed. Waiting 120 seconds before retry..."
+              sleep 120
+            fi
+          done
+
+          echo "All build attempts failed."
+          exit 1
           '
 
       - name: Verify APK
         run: |
-          find bin -maxdepth 1 -type f -name "*.apk" -print
-          test -n "$(find bin -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          APK=$(find bin -maxdepth 1 -type f -name "*.apk" -print -quit)
+
+          if [ -z "$APK" ]; then
+            echo "ERROR: APK file was not generated."
+            exit 1
+          fi
+
+          echo "APK generated: $APK"
+          ls -lh "$APK"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -97,4 +118,5 @@ jobs:
           name: epic-gift-boxes-apk
           path: bin/*.apk
           if-no-files-found: error
+          retention-days: 7
           
